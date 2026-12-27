@@ -1,0 +1,92 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Cap Budget</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png"><meta name="theme-color" content="#14213d">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef2f7;--c:#fff;--t:#14213d;--m:#5b6780;--l:#d5dce8;--a:#f2a900;--r:#c0392b;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#0f182d;--c:#19243f;--t:#eef2f7;--m:#a3aec6;--l:#2d3a5a;--r:#ff8a7a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:16px system-ui,sans-serif;padding:env(safe-area-inset-top) 0 calc(90px + env(safe-area-inset-bottom))}
+main{max-width:560px;margin:auto;padding:16px}h1,h2,.big{font-family:'Bricolage Grotesque',sans-serif;margin:8px 0}.big{font-size:3rem;font-weight:800}
+.box{background:var(--c);border-radius:14px;padding:14px;margin:10px 0}.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--l)}.row:last-child{border:0}
+small{color:var(--m);display:block}input,select,button{font:inherit;color:var(--t);background:var(--c);border:1px solid var(--l);border-radius:9px;padding:9px;min-width:0}
+form{display:grid;gap:8px}button{cursor:pointer}.go{background:var(--a);color:#14213d;border:0;font-weight:700}
+.bar{height:8px;background:var(--l);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--a)}.over i{background:var(--r)}
+nav{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--c);padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
+nav button{border:0;padding:6px;font-size:.85rem}nav .on{background:var(--t);color:var(--bg)}
+</style></head><body><main id="v"></main><nav id="n" hidden></nav>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// À remplir (clé publique "anon"). Vide = données gardées sur cet appareil seulement.
+const URL_SB='https://xwbxmzovpqzdommkahlr.supabase.co', CLE_SB='sb_publishable_w_looh-YoXBJR_g-8h4zCQ_7mVEBO6I';
+const sb=URL_SB&&window.supabase?supabase.createClient(URL_SB,CLE_SB):null;
+const vide=()=>({maj:0,base:0,env:['Courses','Restos','Transport','Shopping','Sorties','Cadeaux'].map(n=>({n,b:0})),ops:[],cag:[],rec:[]});
+let D=vide(),page='Accueil',lu=false;
+const $=s=>document.querySelector(s),eur=x=>x.toLocaleString('fr-FR',{style:'currency',currency:'EUR'}),
+esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt()+';'),num=s=>Math.round(parseFloat(String(s).replace(/\s/g,'').replace(',','.'))*100)/100||0,
+jour=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10),mois=()=>jour().slice(0,7),id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const MOY=['Carte Bourso','Carte CA','Carte virtuelle CA','Virement / prélèvement Bourso','Virement / prélèvement CA'];
+// Une carte est débitée au plus tard après 5 jours
+const passe=o=>o.t==='rev'||!o.mo.startsWith('Carte')||o.ok||(Date.now()-new Date(o.d))/864e5>=5;
+const som=a=>a.reduce((s,x)=>s+x.m,0);
+const depMois=(m,c)=>som(D.ops.filter(o=>o.t==='dep'&&!o.int&&o.d.startsWith(m)&&(!c||o.c===c)));
+function calc(){
+ const solde=D.base+som(D.ops.filter(o=>o.t==='rev'&&!o.int))-som(D.ops.filter(o=>o.t==='dep'&&!o.int&&passe(o)))-som(D.cag);
+ const att=D.rec.filter(r=>r.fait!==mois());
+ const rev=som(att.filter(r=>r.t==='rev')),prel=som(att.filter(r=>r.t==='dep'))+som(D.ops.filter(o=>o.t==='dep'&&!o.int&&!passe(o)));
+ const env=D.env.reduce((s,e)=>s+Math.max(0,e.b-depMois(mois(),e.n)),0);
+ return{solde,rev,prel,env,prev:solde+rev-prel-env}}
+async function save(){D.maj=Date.now();local();draw();await pousser()}
+const local=()=>localStorage.setItem('cap',JSON.stringify(D));
+async function pousser(){if(sb&&lu){const{error}=await sb.from('etat').upsert({data:D});if(error)alert('Non synchronisé : '+error.message)}}
+const ligne=(a,b,s='')=>`<div class="row"><span>${a}${s?`<small>${s}</small>`:''}</span><span>${b}</span></div>`;
+const barre=(x,max)=>`<div class="bar ${x>max?'over':''}"><i style="width:${Math.min(100,max?x/max*100:0)}%"></i></div>`;
+const liste=a=>a.map(o=>ligne(esc(o.lib||o.c),`${o.t==='rev'?'+':'−'}${eur(o.m)} ${passe(o)?'':`<button data-a="ok" data-i="${o.id}">En attente</button>`} <button data-a="delop" data-i="${o.id}" aria-label="Supprimer">×</button>`,`${esc(o.c)}, ${o.d.split('-').reverse().join('/')}, ${o.mo}`)).join('')||'<p>Aucune opération. Ajoute la première dans Dépenses.</p>';
+const opt=a=>a.map(x=>`<option>${esc(x)}</option>`).join('');
+const tri=()=>[...D.ops].sort((a,b)=>b.d.localeCompare(a.d));
+const vues={
+Accueil(){const c=calc();return`<small>Solde prévisionnel fin de mois</small><div class="big">${eur(c.prev)}</div>
+<div class="box">${ligne('Solde actuel',eur(c.solde))}${ligne('Revenus à venir','+'+eur(c.rev))}${ligne('Prélèvements à venir','−'+eur(c.prel))}${ligne('Reste des enveloppes','−'+eur(c.env))}</div>
+<button data-a="solde">Corriger le solde actuel</button> ${sb?'<button data-a="out">Déconnexion</button>':''}<h2>Dernières opérations</h2><div class="box">${liste(tri().slice(0,5))}</div>`},
+Enveloppes(){return`<h1>Enveloppes</h1>${D.env.map((e,i)=>{const x=depMois(mois(),e.n);return`<div class="box">${ligne(esc(e.n),`<button data-a="delenv" data-i="${i}">×</button>`,`${eur(e.b-x)} restants sur ${eur(e.b)}`)}${barre(x,e.b)}<p><button data-a="budget" data-i="${i}">Modifier le budget</button></p></div>`}).join('')}
+<form data-f="env" class="box"><input name="n" placeholder="Nouvelle enveloppe" required><input name="b" inputmode="decimal" placeholder="Budget mensuel (€)" required><button class="go">Créer l’enveloppe</button></form>`},
+'Dépenses'(){return`<h1>Dépenses et entrées</h1><form data-f="op" class="box"><select name="t"><option value="dep">Dépense</option><option value="rev">Entrée d’argent</option></select>
+<input name="m" inputmode="decimal" placeholder="Montant (€)" required><select name="c">${opt([...D.env.map(e=>e.n),'Loyer','Abonnement','Revenu','Autre'])}</select><input name="lib" placeholder="Nature (ex. virement à Sam)">
+<select name="mo">${opt(MOY)}</select><input type="date" name="d" value="${jour()}" required><label><input type="checkbox" name="int"> Virement entre mes comptes (ne pas compter)</label><button class="go">Ajouter</button></form><div class="box">${liste(tri())}</div>`},
+Cagnottes(){return`<h1>Cagnottes</h1>${D.cag.map((g,i)=>`<div class="box">${ligne(esc(g.n),`<button data-a="delcag" data-i="${i}">×</button>`,`${eur(g.m)} sur ${eur(g.obj)}`)}${barre(Math.min(g.m,g.obj),g.obj)}<p>${[-10,10,50].map(v=>`<button data-a="cag" data-i="${i}" data-v="${v}">${v>0?'+':''}${v} €</button>`).join(' ')}</p></div>`).join('')}
+<form data-f="cag" class="box"><input name="n" placeholder="Nom de l’objectif" required><input name="obj" inputmode="decimal" placeholder="Objectif (€)" required><button class="go">Créer la cagnotte</button></form>`},
+'Récurrent'(){return`<h1>Récurrent</h1><div class="box">${D.rec.map((r,i)=>ligne(esc(r.n),`${r.t==='rev'?'+':'−'}${eur(r.m)} ${r.fait===mois()?'✓':`<button data-a="fait" data-i="${i}">${r.t==='rev'?'Reçu':'Payé'}</button>`} <button data-a="delrec" data-i="${i}">×</button>`,'le '+r.j+' du mois')).join('')||'<p>Ajoute ton loyer, tes abonnements et tes revenus.</p>'}</div>
+<form data-f="rec" class="box"><select name="t"><option value="dep">Prélèvement ou virement</option><option value="rev">Revenu</option></select><input name="n" placeholder="Nom (ex. Loyer)" required><input name="m" inputmode="decimal" placeholder="Montant (€)" required><input name="j" type="number" min="1" max="31" placeholder="Jour du mois" required><button class="go">Ajouter</button></form>`},
+Stats(){const cats=[...new Set(D.ops.filter(o=>o.t==='dep'&&!o.int&&o.d.startsWith(mois())).map(o=>o.c))],tot=depMois(mois()),prevu=D.env.reduce((s,e)=>s+e.b,0),reel=D.env.reduce((s,e)=>s+depMois(mois(),e.n),0);
+const M=[...Array(6)].map((_,k)=>{const[y,m]=mois().split('-'),d=new Date(Date.UTC(y,m-6+k,1));return d.toISOString().slice(0,7)}),max=Math.max(1,...M.map(m=>depMois(m)));
+return`<h1>Statistiques</h1><div class="box">${ligne('Prévu (enveloppes)',eur(prevu))}${ligne('Réel (enveloppes)',eur(reel))}${ligne('Total dépensé ce mois',eur(tot))}</div><h2>Par catégorie</h2><div class="box">${cats.map(c=>ligne(esc(c),eur(depMois(mois(),c)))+barre(depMois(mois(),c),tot)).join('')||'Rien ce mois-ci.'}</div><h2>Six derniers mois</h2><div class="box">${M.map(m=>ligne(m.split('-').reverse().join('/'),eur(depMois(m)))+barre(depMois(m),max)).join('')}</div>`}};
+function draw(){$('#n').hidden=false;$('#v').innerHTML=vues[page]();$('#n').innerHTML=Object.keys(vues).map(k=>`<button data-p="${k}" class="${k===page?'on':''}">${k}</button>`).join('')}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const{p,a,i,v}=b.dataset;
+ if(p){page=p;draw();scrollTo(0,0);return}if(!a)return;
+ if(a==='out'){sb.auth.signOut().then(()=>{localStorage.removeItem('cap');location.reload()});return}
+ if(a.startsWith('del')&&!confirm('Supprimer ?'))return;
+ if(a==='solde'){const s=prompt('Solde total réel de tes comptes aujourd’hui (€), hors cagnottes');if(s===null)return;D.base+=num(s)-calc().solde}
+ if(a==='budget'){const s=prompt('Budget mensuel (€)',D.env[i].b);if(s===null)return;D.env[i].b=num(s)}
+ if(a==='ok')D.ops.find(o=>o.id===i).ok=true;
+ if(a==='delop'){const o=D.ops.find(o=>o.id===i),r=D.rec.find(r=>r.id===o.rid);if(r&&o.d.startsWith(mois()))r.fait='';D.ops=D.ops.filter(x=>x!==o)}
+ if(a==='delenv')D.env.splice(i,1);if(a==='delcag')D.cag.splice(i,1);if(a==='delrec')D.rec.splice(i,1);
+ if(a==='cag')D.cag[i].m=Math.max(0,D.cag[i].m+ +v);
+ if(a==='fait'){const r=D.rec[i];r.fait=mois();D.ops.push({id:id(),rid:r.id,t:r.t,m:r.m,c:r.t==='rev'?'Revenu':'Récurrent',lib:r.n,mo:MOY[3],d:jour()})}
+ save()});
+document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target.dataset.f,x=Object.fromEntries(new FormData(e.target));
+ if(f==='login'){const{error}=await sb.auth.signInWithPassword(x);if(error)alert(error.message);else start();return}
+ if(f==='env'){if(D.env.some(v=>v.n===x.n))return alert('Ce nom existe déjà.');D.env.push({n:x.n,b:num(x.b)})}
+ if(f==='cag')D.cag.push({n:x.n,obj:num(x.obj),m:0});
+ if(f==='op'||f==='rec'){x.m=num(x.m);if(x.m<=0)return alert('Indique un montant positif.')}
+ if(f==='op')D.ops.push({...x,id:id(),int:!!x.int});
+ if(f==='rec')D.rec.push({...x,id:id(),fait:''});
+ save()});
+async function start(){
+ D={...vide(),...JSON.parse(localStorage.getItem('cap')||'{}')};
+ if(sb){const{data:{session}}=await sb.auth.getSession();
+  if(!session){$('#v').innerHTML='<h1>Cap Budget</h1><form data-f="login"><input name="email" type="email" placeholder="E-mail" required><input name="password" type="password" placeholder="Mot de passe" required><button class="go">Se connecter</button></form>';return}
+  const{data,error}=await sb.from('etat').select('data').maybeSingle();
+  if(!error){lu=true;if(data&&data.data.maj>=D.maj){D=data.data;local()}else if(D.maj)pousser()}else alert('Hors ligne : données de cet appareil.')}
+ draw()}
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+start();
+</script></body></html>
